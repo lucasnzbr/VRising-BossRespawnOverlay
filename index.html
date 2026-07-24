@@ -72,6 +72,8 @@
     .tutorial-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); gap: 24px; align-items: center; }
     .tutorial-shot { margin: 0; }
     .tutorial-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 34px rgba(0, 0, 0, .28); }
+    .tutorial-config-shot { width: min(100%, 360px); margin: 22px 0 0; }
+    .tutorial-config-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px rgba(0, 0, 0, .24); }
     figcaption { color: var(--muted); font-size: .88rem; margin-top: 10px; }
     .point { color: var(--accent-strong); font-weight: 800; }
     ul { color: var(--muted); padding-left: 22px; }
@@ -165,13 +167,17 @@
           <h3>1. Abra o painel</h3>
           <p>Clique no <span class="point">ponto circular</span> para expandir a Boss Respawn Overlay.</p>
           <h3>2. Mova a interface</h3>
-          <p>Com o painel aberto, clique e arraste o cabeçalho “Bosses” para a posição desejada.</p>
+          <p>Com o painel aberto, clique no <span class="point">botão vermelho</span>, à esquerda do botão de abrir/fechar, para desbloquear o modo de edição. Depois, clique e arraste o cabeçalho “Bosses” para a posição desejada. Nesse modo também é possível reordenar bosses e preferenciais; clique novamente no botão vermelho para travar a interface.</p>
           <h3>3. Ajuste o tamanho</h3>
           <p>Use o pequeno botão de porcentagem abaixo do ponto para alternar entre 60% e 175%. A escala fica salva.</p>
           <h3>4. Feche quando quiser</h3>
           <p>Clique no cabeçalho novamente para minimizar. A posição fica salva entre sessões.</p>
         </div>
       </div>
+      <figure class="tutorial-config-shot">
+        <img src="/assets/configs.png" alt="Configurações opcionais exibidas depois do último boss do Ato 4">
+        <figcaption>Depois do Ato 4, aparecem as configurações opcionais do contador da sessão e do destaque amarelo para tempos abaixo de 1 minuto.</figcaption>
+      </figure>
     </section>
 
     <section>
