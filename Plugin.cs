@@ -42,7 +42,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string PluginGuid = "sangriafalls.vrising.bossrespawnoverlay";
     public const string PluginName = "Boss Respawn Overlay";
-    public const string PluginVersion = "0.4.12";
+    public const string PluginVersion = "0.4.13";
 
     internal static readonly BossDefinition[] DefaultBosses =
     [
@@ -131,6 +131,7 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<string> ExpandedActs { get; private set; } = null!;
     internal static ConfigEntry<bool> PinnedOnly { get; private set; } = null!;
     internal static ConfigEntry<bool> SessionKillCounterEnabled { get; private set; } = null!;
+    internal static ConfigEntry<bool> HighlightShortRespawnTimes { get; private set; } = null!;
 
     public override void Load()
     {
@@ -148,6 +149,7 @@ public sealed class Plugin : BasePlugin
         PositionY = Config.Bind("UI", "PositionY", -1f, "Posição Y salva; -1 usa o topo.");
         FontSize = Config.Bind("UI", "FontSize", 16, "Tamanho da fonte do contador.");
         ExpandedActs = Config.Bind("UI", "ExpandedActs", string.Empty, "Atos abertos na overlay, por exemplo: 1,3.");
+        HighlightShortRespawnTimes = Config.Bind("UI", "HighlightShortRespawnTimes", false, "Destaca em amarelo os tempos de respawn menores que 1 minuto.");
         PinnedOnly = Config.Bind("UI", "PinnedOnly", false, "Quando ativo, esconde os atos e mostra somente os bosses fixados.");
         SessionKillCounterEnabled = Config.Bind("UI", "SessionKillCounterEnabled", false, "Mostra o contador opcional de bosses mortos nesta sessão no final do Ato 4.");
         PinnedBosses = Config.Bind("Boss", "PinnedBosses", string.Empty, "Bosses preferenciais que aparecem no topo, separados por vírgula.");
@@ -282,7 +284,6 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
     private GUIStyle? _boxStyle;
     private GUIStyle? _labelStyle;
     private GUIStyle? _toggleStyle;
-    private GUIStyle? _killButtonStyle;
     private GUIStyle? _pinButtonStyle;
     private GUIStyle? _sectionStyle;
     private GUIStyle? _resizeStyle;
@@ -433,25 +434,22 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         float rowY,
         float rowWidth,
         float rowHeight,
-        float killButtonWidth,
         float pinButtonWidth,
         bool isPreferredGroup,
         int reorderGroup)
     {
-        var labelWidth = rowWidth - killButtonWidth - pinButtonWidth - 12f;
+        var labelWidth = rowWidth - pinButtonWidth - 8f;
         var colour = !boss.HasResponse ? "#D0D0D0" : boss.IsAlive ? "#55FF77" : "#FF5555";
-        var label = $"<color={colour}><b><color=#FFD84D>[{boss.SessionKillCount}]</color>{boss.DisplayName} ({boss.Level})</b>: {GetBossStatusText(boss)}</color>";
+        var status = GetBossStatusText(boss);
+        if (ShouldHighlightShortRespawn(boss))
+        {
+            status = $"<color=#FFD84D>{status}</color>";
+        }
+
+        var label = $"<color={colour}><b><color=#FFD84D>[{boss.SessionKillCount}]</color>{boss.DisplayName} ({boss.Level})</b>: {status}</color>";
         HandleBossRowReordering(boss, rowY, labelWidth, rowHeight, isPreferredGroup, reorderGroup);
         DrawBossDropIndicator(boss, rowY, rowWidth, rowHeight, isPreferredGroup, reorderGroup);
         GUI.Label(new Rect(4f, rowY, labelWidth, rowHeight), label, _labelStyle);
-
-        if (GUI.Button(
-                new Rect(rowWidth - killButtonWidth - pinButtonWidth - 4f, rowY + 1f, killButtonWidth, rowHeight - 2f),
-                "Morto",
-                _killButtonStyle))
-        {
-            MarkBossKilled(boss);
-        }
 
         if (GUI.Button(
                 new Rect(rowWidth - pinButtonWidth, rowY + 1f, pinButtonWidth, rowHeight - 2f),
@@ -681,6 +679,26 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                 _pinButtonStyle))
         {
             Plugin.SessionKillCounterEnabled.Value = !isEnabled;
+            Plugin.Instance.Config.Save();
+        }
+    }
+
+    private void DrawShortRespawnHighlightRow(float rowY, float rowWidth, float rowHeight)
+    {
+        const float toggleButtonWidth = 84f;
+        var isEnabled = Plugin.HighlightShortRespawnTimes.Value;
+        var labelWidth = rowWidth - toggleButtonWidth - 8f;
+        var label = isEnabled
+            ? "<color=#FFD84D><b>Tempos abaixo de 1 minuto em amarelo</b></color>"
+            : "<color=#FFD84D><b>Destacar tempos abaixo de 1 minuto</b></color> <color=#D0D0D0>(opcional)</color>";
+        GUI.Label(new Rect(4f, rowY, labelWidth, rowHeight), label, _labelStyle);
+
+        if (GUI.Button(
+                new Rect(rowWidth - toggleButtonWidth, rowY + 1f, toggleButtonWidth, rowHeight - 2f),
+                isEnabled ? "Desativar" : "Ativar",
+                _pinButtonStyle))
+        {
+            Plugin.HighlightShortRespawnTimes.Value = !isEnabled;
             Plugin.Instance.Config.Save();
         }
     }
@@ -1028,23 +1046,6 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         Plugin.Instance.Log.LogDebug($"Boss morto contado na sessão ({source}): {boss.DisplayName}; total: {_sessionKillCount}.");
     }
 
-    private void MarkBossKilled(BossState boss)
-    {
-        boss.HasResponse = true;
-        boss.IsAlive = false;
-        boss.HasError = false;
-        boss.RemainingSeconds = 0f;
-        _forcedBossIndex = boss.Index;
-
-        if (ActiveBoss != null)
-        {
-            CompleteActiveRequest();
-        }
-
-        _nextQueryAt = Time.unscaledTime + 0.1f;
-        Plugin.Instance.Log.LogDebug($"Boss marcado como morto manualmente na overlay: {boss.DisplayName}.");
-    }
-
     private static bool TryApplyResponse(string rawText, BossState boss, out bool responseCompleted)
     {
         responseCompleted = false;
@@ -1270,7 +1271,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                     contentHeight += actBosses[act - 1].Count * rowHeight;
                     if (act == 4)
                     {
-                        contentHeight += rowHeight;
+                        contentHeight += rowHeight * 2f;
                     }
                 }
             }
@@ -1294,7 +1295,6 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         // recorte e a rolagem é aplicada manualmente pelo mouse wheel.
         GUI.BeginGroup(viewport);
         var rowWidth = viewport.width - 10f;
-        var killButtonWidth = Mathf.Clamp(OverlayFontSize * 3.8f, 62f, 76f);
         var pinButtonWidth = Mathf.Clamp(OverlayFontSize * 2.8f, 48f, 60f);
         var cursorY = 4f - _scrollPosition.y;
 
@@ -1304,7 +1304,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             cursorY += sectionHeaderHeight;
             foreach (var boss in pinnedBosses)
             {
-                DrawBossRow(boss, cursorY, rowWidth, rowHeight, killButtonWidth, pinButtonWidth, true, 0);
+                DrawBossRow(boss, cursorY, rowWidth, rowHeight, pinButtonWidth, true, 0);
                 cursorY += rowHeight;
             }
         }
@@ -1335,13 +1335,15 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
                 foreach (var boss in actBossList)
                 {
-                    DrawBossRow(boss, cursorY, rowWidth, rowHeight, killButtonWidth, pinButtonWidth, false, act);
+                    DrawBossRow(boss, cursorY, rowWidth, rowHeight, pinButtonWidth, false, act);
                     cursorY += rowHeight;
                 }
 
                 if (act == 4)
                 {
                     DrawSessionCounterRow(cursorY, rowWidth, rowHeight);
+                    cursorY += rowHeight;
+                    DrawShortRespawnHighlightRow(cursorY, rowWidth, rowHeight);
                     cursorY += rowHeight;
                 }
             }
@@ -1451,6 +1453,16 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
     }
 
+    private static bool ShouldHighlightShortRespawn(BossState boss)
+    {
+        return Plugin.HighlightShortRespawnTimes.Value &&
+               boss.HasResponse &&
+               !boss.IsAlive &&
+               !boss.HasError &&
+               boss.RemainingSeconds > 0f &&
+               boss.RemainingSeconds < 60f;
+    }
+
     private string GetBossStatusText(BossState boss)
     {
         if (!boss.HasResponse)
@@ -1481,12 +1493,11 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
     private void EnsureStyles()
     {
-        if (_boxStyle != null && _labelStyle != null && _toggleStyle != null && _killButtonStyle != null && _pinButtonStyle != null && _sectionStyle != null && _resizeStyle != null && _filterStyle != null && _lockStyle != null)
+        if (_boxStyle != null && _labelStyle != null && _toggleStyle != null && _pinButtonStyle != null && _sectionStyle != null && _resizeStyle != null && _filterStyle != null && _lockStyle != null)
         {
             _labelStyle.fontSize = OverlayFontSize;
             _toggleStyle.fontSize = OverlayFontSize + 4;
             _lockStyle.fontSize = OverlayFontSize + 1;
-            _killButtonStyle.fontSize = Mathf.Max(10, OverlayFontSize - 2);
             _pinButtonStyle.fontSize = Mathf.Max(10, OverlayFontSize - 2);
             _sectionStyle.fontSize = OverlayFontSize;
             _resizeStyle.fontSize = Mathf.Max(9, OverlayFontSize - 5);
@@ -1522,14 +1533,6 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             normal = { textColor = new Color(1f, 0.25f, 0.25f, 1f) },
             hover = { textColor = new Color(1f, 0.65f, 0.65f, 1f) },
             active = { textColor = new Color(0.85f, 0.1f, 0.1f, 1f) }
-        };
-        _killButtonStyle = new GUIStyle
-        {
-            alignment = TextAnchor.MiddleCenter,
-            fontSize = Mathf.Max(10, OverlayFontSize - 2),
-            normal = { textColor = new Color(1f, 0.55f, 0.55f, 1f) },
-            hover = { textColor = Color.white },
-            active = { textColor = new Color(1f, 0.3f, 0.3f, 1f) }
         };
         _pinButtonStyle = new GUIStyle
         {

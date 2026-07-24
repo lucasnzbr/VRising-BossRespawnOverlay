@@ -14,7 +14,7 @@ Depois de receber a resposta, o overlay mantem um cronometro local regressivo e 
 
 Estado atual:
 
-- versao: `0.4.12`;
+- versao: `0.4.13`;
 - BepInEx Unity IL2CPP para V Rising;
 - GUID: `sangriafalls.vrising.bossrespawnoverlay`;
 - dependencia obrigatoria: `SangrisInterface.dll`;
@@ -67,27 +67,25 @@ Clique em `Fixar` ao lado de um boss para coloca-lo na secao `Preferenciais`, no
 
 Os preferenciais ficam salvos em `PinnedBosses` e continuam entre sessoes. A lista normal nao repete os bosses fixados.
 
-### 3.5 Botao Morto
+### 3.5 Contador da sessao
 
-Clique em `Morto` depois de matar um boss. O overlay marca o boss como morto, zera o contador visual e coloca uma consulta prioritaria na fila. Essa consulta comeca aproximadamente 0,1 segundo depois do clique.
+Ao expandir o Ato 4, depois do ultimo boss, aparecem os itens opcionais `Contador da sessão` e `Destacar tempos abaixo de 1 minuto`. Clique em `Ativar` no contador para exibir no cabeçalho, no lugar da quantidade total de bosses, o total de bosses mortos na sessão. Quando desativado, esse campo do cabeçalho fica vazio. O contador nao e necessario para usar o overlay e fica desativado por padrao; a opcao fica salva em `SessionKillCounterEnabled`, mas os totais nao sao persistidos.
 
-### 3.6 Contador da sessao
+Cada boss exibe em amarelo o total individual no formato `[x]Nome`. A contagem considera exclusivamente derrotas reconhecidas no chat, com uma pequena deduplicacao para evitar contar duas vezes o mesmo evento. Ela e zerada ao entrar em outro mundo/sessao ou ao recarregar o plugin.
 
-Ao expandir o Ato 4, depois do ultimo boss, aparece o item opcional `Contador da sessão`. Clique em `Ativar` para exibir no cabeçalho, no lugar da quantidade total de bosses, o total de bosses mortos na sessão. Quando desativado, esse campo do cabeçalho fica vazio. O contador nao e necessario para usar o overlay e fica desativado por padrao; a opcao fica salva em `SessionKillCounterEnabled`, mas os totais nao sao persistidos.
+No mesmo fim do Ato 4 aparece o toggle `Destacar tempos abaixo de 1 minuto`. Quando ativado, somente o tempo de respawn abaixo de 1 minuto fica amarelo; a opcao fica salva em `HighlightShortRespawnTimes` e desativada por padrao.
 
-Cada boss exibe em amarelo o total individual no formato `[x]Nome`. A contagem considera exclusivamente derrotas reconhecidas no chat, com uma pequena deduplicacao para evitar contar duas vezes o mesmo evento. O botao `Morto` apenas inicia uma consulta prioritaria e nao altera a contagem. Ela e zerada ao entrar em outro mundo/sessao ou ao recarregar o plugin.
-
-### 3.7 Modo de edição
+### 3.6 Modo de edição
 
 O botão vermelho à esquerda do abrir/fechar alterna o modo de edição. Desbloqueado, ele permite arrastar o cabeçalho e reordenar bosses dentro de seus atos ou dentro de `Preferenciais`; as ordens ficam salvas em `Bosses` e `PinnedBosses`. Travado, o movimento e a reordenação ficam bloqueados e o comportamento de click-through existente permanece inalterado.
 
-### 3.8 Cores e estados
+### 3.7 Cores e estados
 
 - verde: resposta recebida e boss vivo;
 - vermelho: resposta recebida e boss morto, com tempo de respawn ou resposta de boss nao encontrado;
 - cinza: ainda aguardando a primeira resposta;
-- `Morto`: inicia uma consulta manual prioritaria;
 - `Topo`: boss esta nos preferenciais.
+- amarelo no status: tempo de respawn abaixo de 1 minuto, quando o destaque opcional esta ativo.
 
 ## 4. Lista completa por ato
 
@@ -203,7 +201,7 @@ Preferencial 1 -> Preferencial 2 -> Normal 1 -> Preferencial 3 -> Preferencial 4
 
 Quando o chat recebe uma mensagem de derrota, o plugin identifica o boss pelo nome e agenda uma consulta direta dele aproximadamente 1 segundo depois. A mensagem original de derrota continua visivel; apenas a resposta da consulta automatica e consumida.
 
-Bosses mortos que ja possuem um cronometro interno acima de 10 segundos sao ignorados pela fila normal. Eles voltam a ser elegiveis quando entram nos 10 segundos finais. Consultas forcadas pelo botao `Morto` e pela deteccao de derrota ignoram esse bloqueio.
+Bosses mortos que ja possuem um cronometro interno acima de 10 segundos sao ignorados pela fila normal. Eles voltam a ser elegiveis quando entram nos 10 segundos finais. Consultas forcadas pela deteccao de derrota ignoram esse bloqueio.
 
 O cronometro local diminui continuamente enquanto o boss esta morto. Uma nova resposta do servidor corrige o valor e define novamente o estado vivo/morto.
 
@@ -227,6 +225,7 @@ VRising/BepInEx/config/sangriafalls.vrising.bossrespawnoverlay.cfg
 | UI | `ExpandedActs` | Atos abertos, por exemplo `1,3`. |
 | UI | `PinnedOnly` | Quando ativo, esconde os atos e mostra apenas os bosses fixados. |
 | UI | `SessionKillCounterEnabled` | Ativa o contador opcional de mortes da sessão no fim do Ato 4. |
+| UI | `HighlightShortRespawnTimes` | Destaca em amarelo os tempos de respawn menores que 1 minuto. |
 | UI | `PanelWidth` | Largura do painel. |
 | UI | `PanelHeight` | Altura do painel e area de rolagem. |
 | UI | `UiScale` | Escala visual entre `0.60` e `1.75`; tambem pode ser alterada pelo botao discreto. |
@@ -275,6 +274,8 @@ O backup segue o formato `_backups/BossRespawnOverlay-<versao>.dll`. A cópia pa
 
 O site estatico da Vercel usa o `index.html` da raiz e disponibiliza `BossRespawnOverlay.dll` como download. DLLs e sources anteriores ficam em `releases/` com nome versionado; o rodape mostra o log-diff, incluindo `Plugin.cs` e demais arquivos source alterados. Depois de uma nova build publica, substitua a DLL da raiz e atualize o SHA-256 exibido na pagina.
 
+O procedimento completo para uma atualização do plugin está documentado em [ATUALIZACAO.md](ATUALIZACAO.md). Ele inclui o incremento de versão, a atualização da DLL na raiz e no jogo, o source, os hashes e a validação final.
+
 ## 9. Verificacao de seguranca
 
 Antes de instalar uma DLL recebida de outra pessoa:
@@ -307,4 +308,4 @@ O transporte atual envia o comando pelo evento interno de chat do cliente. As re
 
 ## 12. Estado do projeto
 
-Esta e a versao estavel `0.4.12` do Boss Respawn Overlay. As versoes `0.4.10` e `0.4.11` permanecem disponiveis na pasta `releases/` para rollback. O site, a DLL publica e esta documentacao devem permanecer alinhados com a mesma versao.
+Esta e a versao estavel `0.4.13` do Boss Respawn Overlay. As versoes `0.4.10`, `0.4.11` e `0.4.12` permanecem disponiveis na pasta `releases/` para rollback. O site, a DLL publica e esta documentacao devem permanecer alinhados com a mesma versao.
