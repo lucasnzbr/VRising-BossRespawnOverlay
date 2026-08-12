@@ -8,6 +8,7 @@ using ProjectM;
 using ProjectM.Network;
 using ProjectM.UI;
 using SangrisInterface.Patches;
+using System.Text.RegularExpressions;
 using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
@@ -42,7 +43,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string PluginGuid = "sangriafalls.vrising.bossrespawnoverlay";
     public const string PluginName = "Boss Respawn Overlay";
-    public const string PluginVersion = "0.4.13";
+    public const string PluginVersion = "0.4.14";
 
     internal static readonly BossDefinition[] DefaultBosses =
     [
@@ -132,6 +133,8 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<bool> PinnedOnly { get; private set; } = null!;
     internal static ConfigEntry<bool> SessionKillCounterEnabled { get; private set; } = null!;
     internal static ConfigEntry<bool> HighlightShortRespawnTimes { get; private set; } = null!;
+    internal static ConfigEntry<bool> DoubleXpMonitorEnabled { get; private set; } = null!;
+    internal static ConfigEntry<int> DoubleXpPreferredOrder { get; private set; } = null!;
 
     public override void Load()
     {
@@ -152,6 +155,8 @@ public sealed class Plugin : BasePlugin
         HighlightShortRespawnTimes = Config.Bind("UI", "HighlightShortRespawnTimes", false, "Destaca em amarelo os tempos de respawn menores que 1 minuto.");
         PinnedOnly = Config.Bind("UI", "PinnedOnly", false, "Quando ativo, esconde os atos e mostra somente os bosses fixados.");
         SessionKillCounterEnabled = Config.Bind("UI", "SessionKillCounterEnabled", false, "Mostra o contador opcional de bosses mortos nesta sessão no final do Ato 4.");
+        DoubleXpMonitorEnabled = Config.Bind("UI", "DoubleXpMonitorEnabled", false, "Consulta e mostra o tempo restante de Dobro de XP no final do Ato 4.");
+        DoubleXpPreferredOrder = Config.Bind("UI", "DoubleXpPreferredOrder", -1, "Posição do contador de DXP entre os preferenciais; -1 mantém o contador no final.");
         PinnedBosses = Config.Bind("Boss", "PinnedBosses", string.Empty, "Bosses preferenciais que aparecem no topo, separados por vírgula.");
 
         // Migra a lista curta usada pelo protótipo anterior para a lista completa.
@@ -227,6 +232,9 @@ public sealed class Plugin : BasePlugin
 internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 {
     private const float RequestTimeoutSeconds = 12f;
+    private const string DoubleXpStatusCommand = ".dobroxp ver";
+    private const float DoubleXpRetryDelaySeconds = 3f;
+    private const int DoubleXpRowIndex = -2;
     // O servidor tolera a consulta individual, mas pode ignorar mensagens
     // quando várias chegam em sequência muito rápida. Um boss por segundo
     // completa a lista de 30 dentro de um ciclo de aproximadamente 30 s.
@@ -292,6 +300,13 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
     private float _nextQueryAt;
     private float _requestSentAt = -1f;
     private int _activeBossIndex = -1;
+    private bool _doubleXpQueryPending;
+    private float _doubleXpRequestSentAt = -1f;
+    private float _doubleXpNextQueryAt = -1f;
+    private bool _doubleXpHasResponse;
+    private bool _doubleXpIsActive;
+    private bool _doubleXpHasError;
+    private float _doubleXpRemainingSeconds;
     private int _nextBossIndex;
     private int _nextPinnedIndex;
     private int _forcedBossIndex = -1;
@@ -325,6 +340,8 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         ? _bosses[_activeBossIndex]
         : null;
 
+    private bool HasActiveRequest => ActiveBoss != null || _doubleXpQueryPending;
+
     private void Awake()
     {
         Instance = this;
@@ -339,6 +356,9 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
         Plugin.Instance.Log.LogInfo($"Lista de bosses consultada ({_bosses.Count}): {string.Join(" -> ", _bosses.Select(boss => $"{boss.DisplayName} ({boss.Level}) [.boss tempo {boss.CommandName}]"))}");
         _nextQueryAt = Time.unscaledTime + Mathf.Max(0.5f, Plugin.InitialDelaySeconds.Value);
+        _doubleXpNextQueryAt = Plugin.DoubleXpMonitorEnabled.Value
+            ? _nextQueryAt
+            : -1f;
     }
 
     private void OnDestroy()
@@ -447,7 +467,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
 
         var label = $"<color={colour}><b><color=#FFD84D>[{boss.SessionKillCount}]</color>{boss.DisplayName} ({boss.Level})</b>: {status}</color>";
-        HandleBossRowReordering(boss, rowY, labelWidth, rowHeight, isPreferredGroup, reorderGroup);
+        HandlePreferredRowReordering(boss.Index, rowY, labelWidth, rowHeight, isPreferredGroup, reorderGroup);
         DrawBossDropIndicator(boss, rowY, rowWidth, rowHeight, isPreferredGroup, reorderGroup);
         GUI.Label(new Rect(4f, rowY, labelWidth, rowHeight), label, _labelStyle);
 
@@ -460,8 +480,8 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
     }
 
-    private void HandleBossRowReordering(
-        BossState boss,
+    private void HandlePreferredRowReordering(
+        int rowIndex,
         float rowY,
         float rowWidth,
         float rowHeight,
@@ -487,7 +507,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         {
             if (isSameGroup && rowRect.Contains(mousePosition))
             {
-                _dragTargetBossIndex = boss.Index;
+                _dragTargetBossIndex = rowIndex;
                 _dragInsertAfterTarget = mousePosition.y >= rowY + rowHeight / 2f;
             }
 
@@ -496,16 +516,16 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
         if (currentEvent.type == EventType.MouseDown &&
             rowRect.Contains(mousePosition) &&
-            _dragCandidateBossIndex < 0)
+            _dragCandidateBossIndex == -1)
         {
-            _dragCandidateBossIndex = boss.Index;
+            _dragCandidateBossIndex = rowIndex;
             _dragCandidatePreferred = isPreferredGroup;
             _dragCandidateGroup = reorderGroup;
             _dragStartPosition = mousePosition;
             return;
         }
 
-        if (_dragCandidateBossIndex != boss.Index || !isSameGroup)
+        if (_dragCandidateBossIndex != rowIndex || !isSameGroup)
         {
             return;
         }
@@ -514,7 +534,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             (mousePosition - _dragStartPosition).sqrMagnitude >= 16f)
         {
             _draggingBoss = true;
-            _dragTargetBossIndex = boss.Index;
+            _dragTargetBossIndex = rowIndex;
             _dragInsertAfterTarget = mousePosition.y >= rowY + rowHeight / 2f;
             currentEvent.Use();
         }
@@ -557,7 +577,7 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             return;
         }
 
-        if (_draggingBoss && _dragTargetBossIndex >= 0 && _dragTargetBossIndex != _dragCandidateBossIndex)
+        if (_draggingBoss && _dragTargetBossIndex != -1 && _dragTargetBossIndex != _dragCandidateBossIndex)
         {
             ReorderBosses(
                 _dragCandidateBossIndex,
@@ -581,29 +601,19 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         int reorderGroup,
         bool insertAfterTarget)
     {
-        var source = _bosses.FirstOrDefault(boss => boss.Index == sourceIndex);
-        var target = _bosses.FirstOrDefault(boss => boss.Index == targetIndex);
-        if (source == null || target == null || source == target)
-        {
-            return;
-        }
-
         if (isPreferredGroup)
         {
-            var preferred = _bosses
-                .Where(boss => boss.IsPinned)
-                .OrderBy(boss => boss.PreferredOrder)
-                .ToList();
-            MoveBoss(preferred, source, target, insertAfterTarget);
-            for (var i = 0; i < preferred.Count; i++)
-            {
-                preferred[i].PreferredOrder = i;
-            }
-
-            Plugin.PinnedBosses.Value = string.Join(',', preferred.Select(boss => boss.CommandName));
+            ReorderPreferredRows(sourceIndex, targetIndex, insertAfterTarget);
         }
         else
         {
+            var source = _bosses.FirstOrDefault(boss => boss.Index == sourceIndex);
+            var target = _bosses.FirstOrDefault(boss => boss.Index == targetIndex);
+            if (source == null || target == null || source == target)
+            {
+                return;
+            }
+
             if (GetActNumber(source) != reorderGroup || GetActNumber(target) != reorderGroup ||
                 source.IsPinned || target.IsPinned)
             {
@@ -641,6 +651,68 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
 
         Plugin.Instance.Config.Save();
+    }
+
+    private void ReorderPreferredRows(int sourceIndex, int targetIndex, bool insertAfterTarget)
+    {
+        var pinnedBosses = _bosses
+            .Where(boss => boss.IsPinned)
+            .OrderBy(boss => boss.PreferredOrder)
+            .ToList();
+        var preferredRows = GetPreferredRowKeys(pinnedBosses, Plugin.DoubleXpMonitorEnabled.Value);
+        var sourcePosition = preferredRows.IndexOf(sourceIndex);
+        var targetPosition = preferredRows.IndexOf(targetIndex);
+        if (sourcePosition < 0 || targetPosition < 0)
+        {
+            return;
+        }
+
+        preferredRows.RemoveAt(sourcePosition);
+        if (sourcePosition < targetPosition)
+        {
+            targetPosition--;
+        }
+
+        var insertPosition = insertAfterTarget ? targetPosition + 1 : targetPosition;
+        insertPosition = Mathf.Clamp(insertPosition, 0, preferredRows.Count);
+        preferredRows.Insert(insertPosition, sourceIndex);
+
+        var preferredBossCommands = new List<string>();
+        var bossOrder = 0;
+        for (var i = 0; i < preferredRows.Count; i++)
+        {
+            if (preferredRows[i] == DoubleXpRowIndex)
+            {
+                Plugin.DoubleXpPreferredOrder.Value = i;
+                continue;
+            }
+
+            var boss = _bosses.FirstOrDefault(item => item.Index == preferredRows[i]);
+            if (boss == null)
+            {
+                continue;
+            }
+
+            boss.PreferredOrder = bossOrder++;
+            preferredBossCommands.Add(boss.CommandName);
+        }
+
+        Plugin.PinnedBosses.Value = string.Join(',', preferredBossCommands);
+    }
+
+    private static List<int> GetPreferredRowKeys(List<BossState> pinnedBosses, bool includeDoubleXp)
+    {
+        var preferredRows = pinnedBosses.Select(boss => boss.Index).ToList();
+        if (includeDoubleXp)
+        {
+            var configuredOrder = Plugin.DoubleXpPreferredOrder.Value;
+            var insertPosition = configuredOrder < 0
+                ? preferredRows.Count
+                : Mathf.Clamp(configuredOrder, 0, preferredRows.Count);
+            preferredRows.Insert(insertPosition, DoubleXpRowIndex);
+        }
+
+        return preferredRows;
     }
 
     private static void MoveBoss(List<BossState> bosses, BossState source, BossState target, bool insertAfterTarget)
@@ -703,8 +775,108 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
     }
 
+    private void DrawDoubleXpRow(float rowY, float rowWidth, float rowHeight, bool allowReordering = false)
+    {
+        const float toggleButtonWidth = 84f;
+        var isEnabled = Plugin.DoubleXpMonitorEnabled.Value;
+        var labelWidth = rowWidth - toggleButtonWidth - 8f;
+        if (allowReordering && isEnabled)
+        {
+            HandlePreferredRowReordering(DoubleXpRowIndex, rowY, labelWidth, rowHeight, true, 0);
+            DrawDoubleXpDropIndicator(rowY, labelWidth, rowHeight, true, 0);
+        }
+
+        var label = isEnabled
+            ? $"<color=#FFD84D><b>Tempo de DXP: {GetDoubleXpStatusText()}</b></color>"
+            : "<color=#FFD84D><b>Mostrar tempo de DXP</b></color> <color=#D0D0D0>(opcional)</color>";
+        GUI.Label(new Rect(4f, rowY, labelWidth, rowHeight), label, _labelStyle);
+
+        if (GUI.Button(
+                new Rect(rowWidth - toggleButtonWidth, rowY + 1f, toggleButtonWidth, rowHeight - 2f),
+                isEnabled ? "Desativar" : "Ativar",
+                _pinButtonStyle))
+        {
+            if (isEnabled)
+            {
+                Plugin.DoubleXpMonitorEnabled.Value = false;
+                ResetDoubleXpStatus();
+                _doubleXpNextQueryAt = -1f;
+            }
+            else
+            {
+                Plugin.DoubleXpMonitorEnabled.Value = true;
+                ResetDoubleXpStatus();
+                _doubleXpNextQueryAt = Time.unscaledTime;
+            }
+
+            Plugin.Instance.Config.Save();
+        }
+    }
+
+    private void DrawDoubleXpDropIndicator(
+        float rowY,
+        float rowWidth,
+        float rowHeight,
+        bool isPreferredGroup,
+        int reorderGroup)
+    {
+        if (!_draggingBoss ||
+            _dragTargetBossIndex != DoubleXpRowIndex ||
+            _dragCandidateBossIndex == DoubleXpRowIndex ||
+            _dragCandidatePreferred != isPreferredGroup ||
+            _dragCandidateGroup != reorderGroup)
+        {
+            return;
+        }
+
+        var indicatorY = _dragInsertAfterTarget ? rowY + rowHeight - 3f : rowY;
+        var previousColor = GUI.color;
+        GUI.color = new Color(1f, 0.82f, 0.2f, 1f);
+        GUI.DrawTexture(new Rect(2f, indicatorY, rowWidth, 3f), Texture2D.whiteTexture);
+        GUI.color = previousColor;
+    }
+
+    private string GetDoubleXpStatusText()
+    {
+        if (_doubleXpQueryPending)
+        {
+            return "consultando...";
+        }
+
+        if (!_doubleXpHasResponse)
+        {
+            return "aguardando...";
+        }
+
+        if (_doubleXpHasError)
+        {
+            return "resposta inválida";
+        }
+
+        if (!_doubleXpIsActive || _doubleXpRemainingSeconds <= 0f)
+        {
+            return "nenhum ativo";
+        }
+
+        var remaining = TimeSpan.FromSeconds(Math.Ceiling(_doubleXpRemainingSeconds));
+        return remaining.TotalHours >= 1
+            ? $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}"
+            : $"{remaining.Minutes:00}:{remaining.Seconds:00}";
+    }
+
     private void Update()
     {
+        if (Plugin.DoubleXpMonitorEnabled.Value && _doubleXpIsActive)
+        {
+            _doubleXpRemainingSeconds = Mathf.Max(
+                0f,
+                _doubleXpRemainingSeconds - Time.unscaledDeltaTime);
+            if (_doubleXpRemainingSeconds <= 0f)
+            {
+                _doubleXpIsActive = false;
+            }
+        }
+
         if (!Plugin.Enabled.Value)
         {
             return;
@@ -730,8 +902,24 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             CompleteActiveRequest();
         }
 
+        if (_doubleXpQueryPending &&
+            Time.unscaledTime - _doubleXpRequestSentAt > RequestTimeoutSeconds)
+        {
+            Plugin.Instance.Log.LogWarning($"O comando {DoubleXpStatusCommand} não respondeu dentro do timeout.");
+            CompleteDoubleXpRequest(retry: true);
+        }
+
         var nextQueryAt = _forcedQueryAt >= 0f ? _forcedQueryAt : _nextQueryAt;
-        if (ActiveBoss == null && Time.unscaledTime >= nextQueryAt)
+        if (Plugin.DoubleXpMonitorEnabled.Value &&
+            !_doubleXpQueryPending &&
+            !_doubleXpHasResponse &&
+            Time.unscaledTime >= _doubleXpNextQueryAt &&
+            ActiveBoss == null)
+        {
+            TrySendDoubleXpQuery();
+        }
+
+        if (!HasActiveRequest && Time.unscaledTime >= nextQueryAt)
         {
             TrySendBossQuery();
         }
@@ -744,6 +932,10 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         if (_clientWorld != null && !ReferenceEquals(_clientWorld, chatSystem.World))
         {
             ResetSessionKillCounters();
+            ResetDoubleXpStatus();
+            _doubleXpNextQueryAt = Plugin.DoubleXpMonitorEnabled.Value
+                ? Time.unscaledTime + Mathf.Max(0.5f, Plugin.InitialDelaySeconds.Value)
+                : -1f;
         }
 
         _clientWorld = chatSystem.World;
@@ -755,7 +947,8 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         {
             entities = chatSystem._ReceiveChatMessagesQuery.ToEntityArray(Allocator.Temp);
             var entityManager = chatSystem.World.EntityManager;
-            var completed = false;
+            var completedBossRequest = false;
+            var completedDoubleXpRequest = false;
 
             foreach (var entity in entities)
             {
@@ -769,12 +962,21 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                 ScheduleDefeatRefresh(text);
                 if (activeBoss == null || !LooksLikeBossResponse(text, activeBoss))
                 {
+                    if (_doubleXpQueryPending && LooksLikeDoubleXpResponse(text))
+                    {
+                        if (TryApplyDoubleXpResponse(text))
+                        {
+                            completedDoubleXpRequest = true;
+                            entityManager.DestroyEntity(entity);
+                        }
+                    }
+
                     continue;
                 }
 
                 if (TryApplyResponse(text, activeBoss, out var responseCompleted))
                 {
-                    completed |= responseCompleted;
+                    completedBossRequest |= responseCompleted;
                     _loggedUnknownResponse = false;
                 }
                 else if (!_loggedUnknownResponse)
@@ -788,9 +990,14 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                 entityManager.DestroyEntity(entity);
             }
 
-            if (completed)
+            if (completedBossRequest)
             {
                 CompleteActiveRequest();
+            }
+
+            if (completedDoubleXpRequest)
+            {
+                CompleteDoubleXpRequest();
             }
         }
         catch (Exception ex)
@@ -834,8 +1041,15 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
     internal void NotifyManualChatCommand(string text)
     {
-        if (string.IsNullOrWhiteSpace(text) ||
-            !text.TrimStart().StartsWith(".boss tempo", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        var command = text.TrimStart();
+        var isManualBossQuery = command.StartsWith(".boss tempo", StringComparison.OrdinalIgnoreCase);
+        var isManualDoubleXpQuery = command.StartsWith(DoubleXpStatusCommand, StringComparison.OrdinalIgnoreCase);
+        if (!isManualBossQuery && !isManualDoubleXpQuery)
         {
             return;
         }
@@ -844,10 +1058,16 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         // acontecer durante uma consulta automática, cancelamos esta consulta;
         // sem um request-id no protocolo do servidor, as duas respostas seriam
         // indistinguíveis depois que chegassem ao cliente.
-        if (ActiveBoss != null)
+        if (isManualBossQuery && ActiveBoss != null)
         {
             Plugin.Instance.Log.LogDebug("Consulta automática cancelada para preservar resposta de comando manual.");
             CompleteActiveRequest();
+        }
+
+        if (isManualDoubleXpQuery && _doubleXpQueryPending)
+        {
+            Plugin.Instance.Log.LogDebug("Consulta automática de Dobro de XP cancelada para preservar resposta de comando manual.");
+            CompleteDoubleXpRequest(retry: true);
         }
     }
 
@@ -925,21 +1145,6 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
 
     private void TrySendBossQuery()
     {
-        var localCharacter = ClientChatPatch.LocalCharacter;
-        var localUser = ClientChatPatch.LocalUser;
-        if (localCharacter == Entity.Null || localUser == Entity.Null)
-        {
-            _nextQueryAt = Time.unscaledTime + 2f;
-            return;
-        }
-
-        var world = _clientWorld;
-        if (world == null || !world.IsCreated)
-        {
-            _nextQueryAt = Time.unscaledTime + 2f;
-            return;
-        }
-
         var isForced = _forcedBossIndex >= 0;
         var isPreferred = false;
         var boss = isForced
@@ -952,13 +1157,64 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         }
 
         var command = $".boss tempo {boss.CommandName}";
+        if (!TrySendInternalChatCommand(command))
+        {
+            _nextQueryAt = Time.unscaledTime + 2f;
+            return;
+        }
+
+        _activeBossIndex = boss.Index;
+        _forcedBossIndex = -1;
+        _forcedQueryAt = -1f;
+        if (!isForced)
+        {
+            AdvanceScheduledBoss(boss, isPreferred);
+        }
+        _requestSentAt = Time.unscaledTime;
+        _loggedUnknownResponse = false;
+        Plugin.Instance.Log.LogDebug($"Consulta interna enviada: {command}");
+    }
+
+    private void TrySendDoubleXpQuery()
+    {
+        if (HasActiveRequest || !Plugin.DoubleXpMonitorEnabled.Value)
+        {
+            return;
+        }
+
+        if (!TrySendInternalChatCommand(DoubleXpStatusCommand))
+        {
+            _doubleXpNextQueryAt = Time.unscaledTime + DoubleXpRetryDelaySeconds;
+            return;
+        }
+
+        _doubleXpQueryPending = true;
+        _doubleXpRequestSentAt = Time.unscaledTime;
+        _doubleXpNextQueryAt = -1f;
+        Plugin.Instance.Log.LogDebug($"Consulta interna enviada: {DoubleXpStatusCommand}");
+    }
+
+    private bool TrySendInternalChatCommand(string command)
+    {
+        var localCharacter = ClientChatPatch.LocalCharacter;
+        var localUser = ClientChatPatch.LocalUser;
+        if (localCharacter == Entity.Null || localUser == Entity.Null)
+        {
+            return false;
+        }
+
+        var world = _clientWorld;
+        if (world == null || !world.IsCreated)
+        {
+            return false;
+        }
+
         try
         {
             var entityManager = world.EntityManager;
             if (!entityManager.HasComponent<NetworkId>(localUser))
             {
-                _nextQueryAt = Time.unscaledTime + 2f;
-                return;
+                return false;
             }
 
             var networkEntity = entityManager.CreateEntity(GetNetworkEventComponents());
@@ -974,22 +1230,12 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                 MessageType = ChatMessageType.Local,
                 ReceiverEntity = entityManager.GetComponentData<NetworkId>(localUser)
             });
-
-            _activeBossIndex = boss.Index;
-            _forcedBossIndex = -1;
-            _forcedQueryAt = -1f;
-            if (!isForced)
-            {
-                AdvanceScheduledBoss(boss, isPreferred);
-            }
-            _requestSentAt = Time.unscaledTime;
-            _loggedUnknownResponse = false;
-            Plugin.Instance.Log.LogDebug($"Consulta interna enviada: {command}");
+            return true;
         }
         catch (Exception ex)
         {
             Plugin.Instance.Log.LogError($"Falha ao enviar consulta interna {command}: {ex}");
-            _nextQueryAt = Time.unscaledTime + 5f;
+            return false;
         }
     }
 
@@ -1000,6 +1246,15 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         _nextQueryAt = _forcedQueryAt >= 0f
             ? Mathf.Max(Time.unscaledTime, _forcedQueryAt)
             : Time.unscaledTime + GapBetweenBossQueriesSeconds;
+    }
+
+    private void CompleteDoubleXpRequest(bool retry = false)
+    {
+        _doubleXpQueryPending = false;
+        _doubleXpRequestSentAt = -1f;
+        _doubleXpNextQueryAt = retry && Plugin.DoubleXpMonitorEnabled.Value
+            ? Time.unscaledTime + DoubleXpRetryDelaySeconds
+            : -1f;
     }
 
     private void TogglePinned(BossState boss)
@@ -1044,6 +1299,91 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         _sessionKillCount++;
         _lastCountedKillAtByBoss[boss.Index] = now;
         Plugin.Instance.Log.LogDebug($"Boss morto contado na sessão ({source}): {boss.DisplayName}; total: {_sessionKillCount}.");
+    }
+
+    private void ResetDoubleXpStatus()
+    {
+        _doubleXpQueryPending = false;
+        _doubleXpRequestSentAt = -1f;
+        _doubleXpHasResponse = false;
+        _doubleXpIsActive = false;
+        _doubleXpHasError = false;
+        _doubleXpRemainingSeconds = 0f;
+    }
+
+    private static bool LooksLikeDoubleXpResponse(string text)
+    {
+        var normalized = NormalizeForMatching(text);
+        return normalized.Contains("dobro de xp", StringComparison.OrdinalIgnoreCase) &&
+               (normalized.Contains("status de dobro", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Contains("nao possui dobro de xp", StringComparison.OrdinalIgnoreCase) ||
+                Regex.IsMatch(normalized, @"\bduracao\s*:", RegexOptions.IgnoreCase));
+    }
+
+    private bool TryApplyDoubleXpResponse(string rawText)
+    {
+        var text = NormalizeForMatching(rawText);
+        if (!LooksLikeDoubleXpResponse(text))
+        {
+            return false;
+        }
+
+        _doubleXpHasResponse = true;
+        _doubleXpHasError = false;
+        _doubleXpIsActive = false;
+        _doubleXpRemainingSeconds = 0f;
+
+        if (text.Contains("nao possui dobro de xp ativo", StringComparison.OrdinalIgnoreCase))
+        {
+            Plugin.Instance.Log.LogDebug("Status de Dobro de XP recebido: nenhum bônus ativo.");
+            return true;
+        }
+
+        if (!TryParseDoubleXpDuration(text, out var seconds))
+        {
+            _doubleXpHasError = true;
+            Plugin.Instance.Log.LogWarning("Resposta de Dobro de XP reconhecida, mas sem duração válida.");
+            return true;
+        }
+
+        _doubleXpIsActive = true;
+        _doubleXpRemainingSeconds = seconds;
+        Plugin.Instance.Log.LogDebug($"Status de Dobro de XP recebido: {seconds:0.#} segundos restantes.");
+        return true;
+    }
+
+    private static bool TryParseDoubleXpDuration(string text, out float seconds)
+    {
+        seconds = 0f;
+        var found = false;
+        var durationMatches = Regex.Matches(
+            text,
+            @"duracao\s*:\s*(?<value>(?:\d{1,3}:\d{2}(?::\d{2})?)|(?:\d+(?:[\.,]\d+)?\s*(?:d(?:ia|ias)?|h(?:ora|oras)?|m(?:in(?:uto|utos)?)?|s(?:eg(?:undo|undos)?)?)))",
+            RegexOptions.IgnoreCase);
+        foreach (Match match in durationMatches)
+        {
+            if (!TryParseTime(match.Groups["value"].Value, out var candidate))
+            {
+                continue;
+            }
+
+            // Um status pode trazer Nivel, Arma e Sangue. O bônus termina
+            // quando o último desses tempos termina, então exibimos o maior.
+            seconds = Mathf.Max(seconds, candidate);
+            found = true;
+        }
+
+        return found && seconds > 0f;
+    }
+
+    private static string NormalizeForMatching(string text)
+    {
+        var stripped = StripRichText(text);
+        var decomposed = stripped.Normalize(System.Text.NormalizationForm.FormD);
+        var withoutMarks = decomposed
+            .Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .ToArray();
+        return new string(withoutMarks).Normalize(System.Text.NormalizationForm.FormC);
     }
 
     private static bool TryApplyResponse(string rawText, BossState boss, out bool responseCompleted)
@@ -1252,13 +1592,15 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
             .Where(boss => boss.IsPinned)
             .OrderBy(boss => boss.PreferredOrder)
             .ToList();
+        var showDoubleXpInPinned = Plugin.DoubleXpMonitorEnabled.Value;
+        var preferredRows = GetPreferredRowKeys(pinnedBosses, showDoubleXpInPinned);
         var actBosses = Enumerable.Range(1, 4)
             .Select(GetActBosses)
             .ToList();
         var contentHeight = 8f;
-        if (pinnedBosses.Count > 0)
+        if (pinnedBosses.Count > 0 || showDoubleXpInPinned)
         {
-            contentHeight += sectionHeaderHeight + pinnedBosses.Count * rowHeight;
+            contentHeight += sectionHeaderHeight + preferredRows.Count * rowHeight;
         }
 
         if (!Plugin.PinnedOnly.Value)
@@ -1271,12 +1613,12 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                     contentHeight += actBosses[act - 1].Count * rowHeight;
                     if (act == 4)
                     {
-                        contentHeight += rowHeight * 2f;
+                        contentHeight += rowHeight * (showDoubleXpInPinned ? 2f : 3f);
                     }
                 }
             }
         }
-        else if (pinnedBosses.Count == 0)
+        else if (pinnedBosses.Count == 0 && !showDoubleXpInPinned)
         {
             contentHeight += rowHeight;
         }
@@ -1298,20 +1640,34 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
         var pinButtonWidth = Mathf.Clamp(OverlayFontSize * 2.8f, 48f, 60f);
         var cursorY = 4f - _scrollPosition.y;
 
-        if (pinnedBosses.Count > 0)
+        if (pinnedBosses.Count > 0 || showDoubleXpInPinned)
         {
             GUI.Label(new Rect(4f, cursorY, rowWidth, sectionHeaderHeight), $"Preferenciais ({pinnedBosses.Count})", _sectionStyle);
             cursorY += sectionHeaderHeight;
-            foreach (var boss in pinnedBosses)
+            foreach (var rowIndex in preferredRows)
             {
-                DrawBossRow(boss, cursorY, rowWidth, rowHeight, pinButtonWidth, true, 0);
+                if (rowIndex == DoubleXpRowIndex)
+                {
+                    DrawDoubleXpRow(cursorY, rowWidth, rowHeight, allowReordering: true);
+                }
+                else
+                {
+                    var boss = _bosses.FirstOrDefault(item => item.Index == rowIndex);
+                    if (boss == null)
+                    {
+                        continue;
+                    }
+
+                    DrawBossRow(boss, cursorY, rowWidth, rowHeight, pinButtonWidth, true, 0);
+                }
+
                 cursorY += rowHeight;
             }
         }
 
         if (Plugin.PinnedOnly.Value)
         {
-            if (pinnedBosses.Count == 0)
+            if (pinnedBosses.Count == 0 && !showDoubleXpInPinned)
             {
                 GUI.Label(new Rect(4f, cursorY, rowWidth, rowHeight), "Nenhum boss fixado. Use 'Fixar' para adicionar um.", _labelStyle);
             }
@@ -1345,6 +1701,11 @@ internal sealed class BossRespawnOverlayBehaviour : MonoBehaviour
                     cursorY += rowHeight;
                     DrawShortRespawnHighlightRow(cursorY, rowWidth, rowHeight);
                     cursorY += rowHeight;
+                    if (!showDoubleXpInPinned)
+                    {
+                        DrawDoubleXpRow(cursorY, rowWidth, rowHeight);
+                        cursorY += rowHeight;
+                    }
                 }
             }
         }
