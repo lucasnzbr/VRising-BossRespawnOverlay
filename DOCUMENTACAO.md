@@ -14,7 +14,7 @@ Depois de receber a resposta, o overlay mantem um cronometro local regressivo e 
 
 Estado atual:
 
-- versao: `0.4.14`;
+- versao: `0.4.15`;
 - BepInEx Unity IL2CPP para V Rising;
 - GUID: `sangriafalls.vrising.bossrespawnoverlay`;
 - dependencia obrigatoria: `SangrisInterface.dll`;
@@ -75,7 +75,7 @@ Cada boss exibe em amarelo o total individual no formato `[x]Nome`. A contagem c
 
 No mesmo fim do Ato 4 aparece o toggle `Destacar tempos abaixo de 1 minuto`. Quando ativado, somente o tempo de respawn abaixo de 1 minuto fica amarelo; a opcao fica salva em `HighlightShortRespawnTimes` e desativada por padrao.
 
-Depois desses itens aparece o toggle `Mostrar tempo de DXP`. Ao ativá-lo, o plugin envia `.dobroxp ver` uma vez e move o contador para a seção de `Preferenciais`, no topo do painel. Com o modo de edição desbloqueado, o contador pode ser arrastado para antes ou depois de qualquer boss fixado; essa posição fica salva em `DoubleXpPreferredOrder`. Se o servidor responder com os blocos `Tipo`/`Duração`, o maior tempo informado (normalmente cerca de 30 minutos) passa a ser contado localmente em `mm:ss` ou `hh:mm:ss`; novas consultas não são feitas enquanto esse resultado estiver válido. Se a resposta for `não possui dobro de XP ativo`, o painel exibe `nenhum ativo`. Para consultar novamente depois de usar outro item, desative e ative o toggle. A opção fica salva em `DoubleXpMonitorEnabled` e vem desativada por padrão.
+Depois desses itens aparece o toggle `Mostrar tempo de DXP`. Ao ativá-lo, o plugin inclui `.dobroxp ver` na mesma rotação de checks dos bosses e move o contador para a seção de `Preferenciais`, no topo do painel. Com o modo de edição desbloqueado, o contador pode ser arrastado para antes ou depois de qualquer boss fixado; essa posição fica salva em `DoubleXpPreferredOrder` e também define sua posição na rotação. Se o servidor responder com os blocos `Tipo`/`Duração`, o maior tempo informado (normalmente cerca de 30 minutos) passa a ser contado localmente em `mm:ss` ou `hh:mm:ss`, sendo corrigido periodicamente por novas consultas. Se a resposta for `não possui dobro de XP ativo`, o painel exibe `nenhum ativo`. A opção fica salva em `DoubleXpMonitorEnabled` e vem desativada por padrão.
 
 ### 3.6 Modo de edição
 
@@ -307,9 +307,9 @@ O transporte atual envia o comando pelo evento interno de chat do cliente. As re
 
 - O addon depende da API e dos tipos IL2CPP da versao instalada do V Rising.
 - Uma atualizacao do jogo ou do SangrisInterface pode exigir recompilacao.
-- Os cronometros de respawn e DXP sao estimativas locais entre respostas do servidor; o DXP precisa ser reativado para consultar novamente depois de usar outro item.
+- Os cronometros de respawn e DXP sao estimativas locais entre respostas do servidor; a rotação periódica corrige os valores com novas respostas do servidor.
 - Preferenciais, atos abertos e a visibilidade do contador sao configuracoes locais e nao acompanham a DLL; os totais de mortes pertencem somente a sessao atual.
 
 ## 12. Estado do projeto
 
-Esta e a versao estavel `0.4.14` do Boss Respawn Overlay. As versoes `0.4.10`, `0.4.11`, `0.4.12` e `0.4.13` permanecem disponiveis na pasta `releases/` para rollback. O site, a DLL publica e esta documentacao devem permanecer alinhados com a mesma versao.
+Esta e a versao estavel `0.4.15` do Boss Respawn Overlay. As versoes `0.4.10`, `0.4.11`, `0.4.12`, `0.4.13` e `0.4.14` permanecem disponiveis na pasta `releases/` para rollback. O site, a DLL publica e esta documentacao devem permanecer alinhados com a mesma versao.
