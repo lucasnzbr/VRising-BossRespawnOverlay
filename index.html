@@ -120,7 +120,7 @@
           <h1>Boss Respawn Overlay</h1>
           <p>Veja os tempos de renascimento dos bosses diretamente na tela, sem poluir o chat e com organização por atos e preferenciais.</p>
           <div class="actions">
-            <a class="button primary" href="/BossRespawnOverlay.dll" download>↓ Baixar DLL v0.4.13</a>
+            <a class="button primary" href="/BossRespawnOverlay.dll" download>↓ Baixar DLL v0.4.14</a>
             <a class="button" href="#instalacao">Como instalar</a>
           </div>
           <div class="meta">Compatível com BepInEx IL2CPP · V Rising · SangrisInterface obrigatório</div>
@@ -139,7 +139,7 @@
       <p class="section-intro">Um painel client-side para acompanhar respawns enquanto você joga.</p>
       <div class="grid">
         <div class="card"><h3>Contadores internos</h3><p>Consulta o servidor em intervalos controlados e mantém a contagem regressiva entre as consultas.</p></div>
-        <div class="card"><h3>Interface organizada</h3><p>Bosses separados por atos, com preferenciais persistentes e painel arrastável.</p></div>
+        <div class="card"><h3>Interface organizada</h3><p>Bosses separados por atos, com preferenciais persistentes, DXP reposicionável e painel arrastável.</p></div>
         <div class="card"><h3>Chat preservado</h3><p>As consultas automáticas são tratadas internamente; mensagens manuais não devem ser apagadas.</p></div>
       </div>
     </section>
@@ -176,7 +176,7 @@
       </div>
       <figure class="tutorial-config-shot">
         <img src="/assets/configs.png" alt="Configurações opcionais exibidas depois do último boss do Ato 4">
-        <figcaption>Depois do Ato 4, aparecem as configurações opcionais do contador da sessão e do destaque amarelo para tempos abaixo de 1 minuto.</figcaption>
+        <figcaption>Depois do Ato 4, aparecem as configurações opcionais do contador da sessão, do destaque de respawn e do DXP.</figcaption>
       </figure>
     </section>
 
@@ -188,6 +188,7 @@
         <li>Use <strong>Fixar</strong> para levar um boss aos preferenciais.</li>
         <li>Verde significa vivo; vermelho indica que o boss está morto ou tem respawn em andamento.</li>
         <li>No fim do Ato 4, ative o destaque opcional para deixar amarelos os tempos de respawn menores que 1 minuto.</li>
+        <li>Ative <strong>Mostrar tempo de DXP</strong> para consultar <code>.dobroxp ver</code>; o contador vai para Preferenciais e pode ser reordenado no modo de edição.</li>
       </ul>
       <p class="meta">Configuração: <code>VRising\BepInEx\config\sangriafalls.vrising.bossrespawnoverlay.cfg</code></p>
     </section>
@@ -199,7 +200,7 @@
         <div class="card"><h3>1. Abra o VirusTotal</h3><p>Acesse <a href="https://www.virustotal.com/gui/home/upload" target="_blank" rel="noreferrer">virustotal.com/gui/home/upload</a> e envie <code>BossRespawnOverlay.dll</code>.</p></div>
         <div class="card"><h3>2. Leia o resultado</h3><p>Compare o SHA-256 abaixo com a aba de detalhes. Um alerta isolado pode ser falso positivo, mas várias detecções exigem cautela.</p></div>
       </div>
-      <pre>SHA-256 (v0.4.13): 46D72825457A7F1F371C8B025E6445E269D0A4391362436AC85619F0C9864D33</pre>
+      <pre>SHA-256 (v0.4.14): 490B76DD91782BF26AD6793E0DA40D9B3EAD89ED7A556AD97610B4EC4A2A2497</pre>
       <p class="meta">O VirusTotal agrega vários mecanismos de segurança; o resultado não é uma garantia absoluta. Não envie arquivos pessoais ou configurações privadas.</p>
     </section>
 
@@ -219,7 +220,23 @@
     <div class="version-history" id="versoes">
       <h2>Histórico de versões <span>log-diff</span></h2>
       <div class="release-entry">
-        <strong>v0.4.13 · atual</strong>
+        <strong>v0.4.14 · atual</strong>
+        <p>Adiciona o monitor de DXP com consulta por <code>.dobroxp ver</code>, contador local de 30 minutos e reordenação entre os bosses preferenciais.</p>
+        <p class="meta">SHA-256: 490B76DD91782BF26AD6793E0DA40D9B3EAD89ED7A556AD97610B4EC4A2A2497</p>
+        <a class="download" href="/BossRespawnOverlay.dll" download>↓ Baixar v0.4.14</a>
+        <a class="download" href="/source.rar" download>↓ Baixar source v0.4.14 (.rar)</a>
+        <details>
+          <summary>Ver diff da v0.4.13</summary>
+          <ul>
+            <li><code>Plugin.cs</code>: adiciona o toggle de DXP no fim do Ato 4, consulta `.dobroxp ver` e mantém o tempo restante em um contador local.</li>
+            <li><code>Plugin.cs</code>: move o contador ativo para Preferenciais e permite arrastá-lo entre bosses fixados no modo de edição.</li>
+            <li><code>BossRespawnOverlay.csproj</code>: atualiza a versão para <code>0.4.14</code> mantendo backup e deploy automáticos.</li>
+            <li><code>index.html</code>, <code>README.md</code> e <code>DOCUMENTACAO.md</code>: registram o monitor de DXP e a nova configuração persistente.</li>
+          </ul>
+        </details>
+      </div>
+      <div class="release-entry">
+        <strong>v0.4.13</strong>
         <p>Remove o botão manual obsoleto, aproveita melhor a largura das linhas e adiciona destaque opcional para respawns abaixo de 1 minuto.</p>
         <details>
           <summary>Ver diff da v0.4.12</summary>
@@ -230,7 +247,7 @@
             <li><code>index.html</code>, <code>README.md</code> e <code>DOCUMENTACAO.md</code>: registram as alterações da interface.</li>
           </ul>
         </details>
-        <a class="download" href="/BossRespawnOverlay.dll" download>↓ Baixar v0.4.13</a>
+        <a class="download" href="/releases/BossRespawnOverlay-0.4.13.dll" download>↓ Baixar v0.4.13</a>
       </div>
       <div class="release-entry">
         <strong>v0.4.11</strong>
@@ -257,7 +274,7 @@
     </div>
     <div class="footer-top">
       <span>Boss Respawn Overlay · Projeto comunitário para Sangria Falls.</span>
-      <a href="/source.rar" download>↓ Baixar source v0.4.13 (.rar)</a>
+      <a href="/source.rar" download>↓ Baixar source v0.4.14 (.rar)</a>
     </div>
   </footer>
 </body>
