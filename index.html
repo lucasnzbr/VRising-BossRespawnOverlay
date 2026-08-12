@@ -120,7 +120,7 @@
           <h1>Boss Respawn Overlay</h1>
           <p>Veja os tempos de renascimento dos bosses diretamente na tela, sem poluir o chat e com organização por atos e preferenciais.</p>
           <div class="actions">
-            <a class="button primary" href="/BossRespawnOverlay.dll" download>↓ Baixar DLL v0.4.14</a>
+            <a class="button primary" href="/BossRespawnOverlay.dll" download>↓ Baixar DLL v0.4.15</a>
             <a class="button" href="#instalacao">Como instalar</a>
           </div>
           <div class="meta">Compatível com BepInEx IL2CPP · V Rising · SangrisInterface obrigatório</div>
@@ -188,7 +188,7 @@
         <li>Use <strong>Fixar</strong> para levar um boss aos preferenciais.</li>
         <li>Verde significa vivo; vermelho indica que o boss está morto ou tem respawn em andamento.</li>
         <li>No fim do Ato 4, ative o destaque opcional para deixar amarelos os tempos de respawn menores que 1 minuto.</li>
-        <li>Ative <strong>Mostrar tempo de DXP</strong> para consultar <code>.dobroxp ver</code>; o contador vai para Preferenciais e pode ser reordenado no modo de edição.</li>
+        <li>Ative <strong>Mostrar tempo de DXP</strong> para incluir <code>.dobroxp ver</code> na rotação de checks; o contador vai para Preferenciais e pode ser reordenado no modo de edição.</li>
       </ul>
       <p class="meta">Configuração: <code>VRising\BepInEx\config\sangriafalls.vrising.bossrespawnoverlay.cfg</code></p>
     </section>
@@ -220,11 +220,27 @@
     <div class="version-history" id="versoes">
       <h2>Histórico de versões <span>log-diff</span></h2>
       <div class="release-entry">
-        <strong>v0.4.14 · atual</strong>
-        <p>Adiciona o monitor de DXP com consulta por <code>.dobroxp ver</code>, contador local de 30 minutos e reordenação entre os bosses preferenciais.</p>
+        <strong>v0.4.15 · atual</strong>
+        <p>Corrige a rotação do monitor de DXP: o comando <code>.dobroxp ver</code> volta a ser consultado periodicamente na posição configurada entre os bosses preferenciais.</p>
+        <p class="meta">SHA-256: 22723EE55A4AFBA719F4397E41EAB5A50EF9870778500F83D4C0EC1D5DC81069</p>
+        <a class="download" href="/BossRespawnOverlay.dll" download>↓ Baixar v0.4.15</a>
+        <a class="download" href="/source.rar" download>↓ Baixar source v0.4.15 (.rar)</a>
+        <details>
+          <summary>Ver diff da v0.4.14</summary>
+          <ul>
+            <li><code>Plugin.cs</code>: inclui o DXP na mesma rotação de checks dos bosses preferenciais.</li>
+            <li><code>Plugin.cs</code>: usa a posição de `DoubleXpPreferredOrder` também para definir a ordem da consulta.</li>
+            <li><code>BossRespawnOverlay.csproj</code>: atualiza a versão para <code>0.4.15</code> mantendo backup e deploy automáticos.</li>
+            <li><code>index.html</code>, <code>README.md</code> e <code>DOCUMENTACAO.md</code>: documentam a atualização periódica do DXP.</li>
+          </ul>
+        </details>
+      </div>
+      <div class="release-entry">
+        <strong>v0.4.14</strong>
+        <p>Adiciona o monitor de DXP com consulta por <code>.dobroxp ver</code> na rotação dos bosses, contador local de 30 minutos e reordenação entre os bosses preferenciais.</p>
         <p class="meta">SHA-256: 490B76DD91782BF26AD6793E0DA40D9B3EAD89ED7A556AD97610B4EC4A2A2497</p>
-        <a class="download" href="/BossRespawnOverlay.dll" download>↓ Baixar v0.4.14</a>
-        <a class="download" href="/source.rar" download>↓ Baixar source v0.4.14 (.rar)</a>
+        <a class="download" href="/releases/BossRespawnOverlay-0.4.14.dll" download>↓ Baixar v0.4.14</a>
+        <a class="download" href="/releases/BossRespawnOverlay-source-0.4.14.rar" download>↓ Baixar source v0.4.14 (.rar)</a>
         <details>
           <summary>Ver diff da v0.4.13</summary>
           <ul>
@@ -274,7 +290,7 @@
     </div>
     <div class="footer-top">
       <span>Boss Respawn Overlay · Projeto comunitário para Sangria Falls.</span>
-      <a href="/source.rar" download>↓ Baixar source v0.4.14 (.rar)</a>
+      <a href="/source.rar" download>↓ Baixar source v0.4.15 (.rar)</a>
     </div>
   </footer>
 </body>
